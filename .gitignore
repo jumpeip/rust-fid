@@ -1,0 +1,8 @@
+# large local data: downloaded rust-std packages, builds, Ghidra projects, toolchains
+corpus/
+work/
+# databases are published as release assets
+sigs/
+__pycache__/
+target/
+*.pyc

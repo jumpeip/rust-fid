@@ -1,0 +1,33 @@
+use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm, Nonce};
+use base64::Engine;
+use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use rand::{Rng, RngCore};
+use rc4::{KeyInit as _, StreamCipher};
+use rsa::{Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey};
+use sha2::Digest;
+type Aes128CbcEnc = cbc::Encryptor<aes::Aes128>;
+type Aes128CbcDec = cbc::Decryptor<aes::Aes128>;
+fn main() {
+    let mut rng = rand::thread_rng();
+    let mut key = [0u8; 32]; rng.fill_bytes(&mut key);
+    let n: u32 = rng.gen_range(1..100);
+    let msg = format!("secret {}", n);
+    let g = Aes256Gcm::new_from_slice(&key).unwrap();
+    let nonce = Nonce::from_slice(&key[..12]);
+    let ct = g.encrypt(nonce, msg.as_bytes()).unwrap();
+    let pt = g.decrypt(nonce, ct.as_ref()).unwrap();
+    let c = chacha20poly1305::ChaCha20Poly1305::new_from_slice(&key).unwrap();
+    let ct2 = c.encrypt(chacha20poly1305::Nonce::from_slice(&key[..12]), msg.as_bytes()).unwrap();
+    let e = Aes128CbcEnc::new_from_slices(&key[..16], &key[16..]).unwrap().encrypt_padded_vec_mut::<cbc::cipher::block_padding::Pkcs7>(msg.as_bytes());
+    let d = Aes128CbcDec::new_from_slices(&key[..16], &key[16..]).unwrap().decrypt_padded_vec_mut::<cbc::cipher::block_padding::Pkcs7>(&e).unwrap();
+    let mut buf = msg.clone().into_bytes();
+    let mut r = rc4::Rc4::<rc4::consts::U16>::new_from_slice(&key[..16]).unwrap(); r.apply_keystream(&mut buf);
+    let h = sha2::Sha256::digest(&buf); let h5 = sha2::Sha512::digest(&buf); let m5 = md5::Md5::digest(&buf);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&ct);
+    let back = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&ct2)).unwrap();
+    let priv_key = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+    let pub_key = RsaPublicKey::from(&priv_key);
+    let enc = pub_key.encrypt(&mut rng, Pkcs1v15Encrypt, &key[..16]).unwrap();
+    let dec = priv_key.decrypt(Pkcs1v15Encrypt, &enc).unwrap();
+    println!("{} {} {} {} {} {} {} {} {}", pt.len(), d.len(), hex::encode(h), hex::encode(h5), hex::encode(m5), b64, back.len(), dec.len(), hex::decode("abcd").unwrap().len());
+}
